@@ -1,0 +1,51 @@
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: evently-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: event_platform
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-local_dev_password_change_me}
+    ports: ["3306:3306"]
+    volumes: ["evently_mysql_data:/var/lib/mysql"]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-p${MYSQL_ROOT_PASSWORD:-local_dev_password_change_me}"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: evently-mailpit
+    restart: unless-stopped
+    ports: ["1025:1025", "8025:8025"]
+  backend:
+    build: { context: ./backend }
+    container_name: evently-backend
+    restart: unless-stopped
+    depends_on:
+      mysql: { condition: service_healthy }
+      mailpit: { condition: service_started }
+    environment:
+      DB_URL: jdbc:mysql://mysql:3306/event_platform?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      DB_USERNAME: root
+      DB_PASSWORD: ${MYSQL_ROOT_PASSWORD:-local_dev_password_change_me}
+      JWT_SECRET: ${JWT_SECRET:-replace-this-local-development-secret-with-a-long-random-value-12345}
+      MAIL_HOST: mailpit
+      MAIL_PORT: 1025
+      MAIL_FROM: no-reply@evently.local
+      FRONTEND_URL: http://localhost:5173
+      CORS_ALLOWED_ORIGIN: http://localhost:5173
+      UPLOAD_DIRECTORY: /app/uploads
+    ports: ["8080:8080"]
+    volumes: ["evently_uploads:/app/uploads"]
+  frontend:
+    build: { context: ./frontend }
+    container_name: evently-frontend
+    restart: unless-stopped
+    depends_on: [backend]
+    environment:
+      VITE_API_BASE_URL: http://localhost:8080/api/v1
+    ports: ["5173:5173"]
+volumes:
+  evently_mysql_data:
+  evently_uploads:
